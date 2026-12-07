@@ -1,79 +1,54 @@
 # Chat History Plus
 
-A client-side NeoForge mod for **Minecraft 1.21.1** that raises the vanilla chat history caps and makes
-the chat scrollbar actually usable.
+Minecraft **1.21.1** 的 NeoForge 客户端模组：突破原版聊天记录上限，并让聊天滚动条真正可拖动。
 
-## The problem
+## 原版的问题
 
-Vanilla `ChatComponent` keeps three independent buffers, each capped at 100:
+`ChatComponent` 有三个互不相干的 100 上限：
 
-| Buffer | Field | Cap site | Holds |
+| 缓冲区 | 字段 | 上限位置 | 存什么 |
 |---|---|---|---|
-| Raw messages | `allMessages` | `addMessageToQueue` | one entry per chat message |
-| Display lines | `trimmedMessages` | `addMessageToDisplayQueue` | one entry per **wrapped line** |
-| Input history | `recentChat` | `addRecentChat` | entries behind the Up arrow |
+| 原始消息 | `allMessages` | `addMessageToQueue` | 每条消息一条 |
+| 显示行 | `trimmedMessages` | `addMessageToDisplayQueue` | **换行后**每行一条 |
+| 输入历史 | `recentChat` | `addRecentChat` | ↑ 键翻的历史 |
 
-The middle one is the tighter limit and the one players actually hit: it counts wrapped lines, not
-messages, so a single multi-line system message can consume three or four slots. Your real scrollback
-is frequently 20-30 messages, not 100.
+第二个才是真正的瓶颈，因为它按**换行后的行数**算，不按消息条数。一条多行的系统消息能吃掉三四个格子，所以你实际能翻到的往往只有二三十条，不是 100 条。
 
-On top of that the scrollbar is decorative. `ChatScreen.mouseClicked` offers each click to
-`handleChatQueueClicked` (the "release a delayed message" strip) and then to the input box; nothing ever
-maps a click on the bar to a scroll position. With a long backlog the wheel is the only way to move.
+另外滚动条是纯装饰的。`ChatScreen.mouseClicked` 把点击依次交给 `handleChatQueueClicked`（延迟消息条）和输入框，没有任何代码检查滚动条位置，所以它看着能拖，其实拖不动。
 
-## What this mod does
+## 功能
 
-**Raises the caps.** All three buffers become configurable, defaulting to 2000 messages / 4000 lines /
-500 input entries. The trimming loops themselves are left alone — only the threshold constant moves.
+- **提高上限**：三个缓冲区都可配置，默认 2000 条 / 4000 行 / 500 条输入历史
+- **可拖滚动条**：原版 2px 细条换成 6px 可抓取的条，左右各 3px 容差，拖动时高亮
+- **滚轮步长可调**：原版写死 `delta * 7`，100 行够用，4000 行太慢。Shift+滚轮保留原版单行行为
+- **可选：断线保留历史**：`Gui.onDisconnected` 会调 `clearMessages(true)` 一并清空，默认关闭以免改变原版行为
 
-**Makes the bar draggable.** The 2px vanilla bar is replaced with a 6px one you can grab and drag, with
-3px of pick slack on each side. The thumb highlights while held.
+## 配置
 
-**Configurable wheel speed.** Vanilla hardcodes `delta * 7`. Fine for 100 lines, painful for 4000.
-Shift+wheel keeps vanilla's one-line-at-a-time behaviour.
-
-**Optional: keep history across disconnects.** `Gui.onDisconnected` calls `clearMessages(true)`, which
-wipes both the scrollback and the input history. Off by default because it changes vanilla behaviour.
-
-## Configuration
-
-`config/chathistoryplus-client.properties`, created on first launch. Restart after editing.
+首次启动生成 `config/chathistoryplus-client.properties`，改完**重启**生效。
 
 ```properties
-# Raw messages kept (100 - 20000)
-maxMessages=2000
-
-# Wrapped display lines kept (100 - 40000). This is the effective scrollback limit.
-maxLines=4000
-
-# Up-arrow input history (100 - 2000)
-maxInputHistory=500
-
-# Replace the decorative bar with a draggable one
-draggableScrollbar=true
-
-# Lines per wheel notch. 7 is vanilla exactly; raising it makes long backlogs navigable.
-scrollSpeed=7
-
-# Keep scrollback and input history after disconnecting
+maxMessages=2000          # 原始消息，100-20000
+maxLines=4000             # 显示行，100-40000，这才是实际能翻的量
+maxInputHistory=500       # ↑ 键历史，100-2000
+draggableScrollbar=true   # 可拖滚动条
+scrollSpeed=7             # 每格滚轮行数，7 就是原版
 keepHistoryOnDisconnect=false
 ```
 
-Values are clamped, so a typo cannot turn the chat buffer into an out-of-memory problem.
+数值会自动钳制，写错也不会把内存吃爆。
 
-## Installation
+## 安装
 
-Client-side only. Drop the jar in `mods` next to NeoForge 21.1.x on Minecraft 1.21.1. It does not need
-to be installed on the server, and it works on servers you do not control — with the caveat that the
-client can only show messages the server actually sent it. Anything from before you joined does not
-exist on the client and cannot be recovered by a client-side mod.
+纯客户端，放进 `mods` 即可，服务端不用装，进别人的服也能用。
 
-## How it works
+**一个限制**：客户端只能显示服务器发给过它的消息。你进服之前的历史在客户端根本不存在，客户端模组救不回来。
 
-Three mixins, no MixinExtras dependency beyond what NeoForge already ships.
+## 实现
 
-`ChatComponentCapMixin` uses `@ModifyConstant` on the three methods above. Each contains exactly one
-`bipush 100`, so the match is unambiguous:
+三个 mixin，不额外依赖 MixinExtras。
+
+`ChatComponentCapMixin` 用 `@ModifyConstant` 改三处上限。这三个方法各自只含一个 `bipush 100`，所以匹配无歧义，修剪循环本身仍是原版代码：
 
 ```java
 @ModifyConstant(method = "addMessageToQueue", constant = @Constant(intValue = 100), require = 1)
@@ -83,45 +58,35 @@ private int chathistoryplus$maxMessages(int original)
 }
 ```
 
-`ChatComponentScrollMixin` injects at `TAIL` of `render` and draws its own bar *over* the vanilla one
-rather than reimplementing ~900 bytes of drawing code that changes between versions. Drawing and hit
-testing share one geometry helper so they cannot drift apart.
+`ChatComponentScrollMixin` 在 `render` 的 `TAIL` 叠加绘制自己的条，覆盖在原版之上，而不是重写那 ~900 字节、每个版本都会变的绘制代码。绘制和命中测试共用同一个几何计算，不会算偏。
 
-Two details worth knowing if you maintain this:
+两个维护时的关键点：
 
-- **Coordinate space.** `render` pushes a pose, applies `scale(s, s, 1)` then `translate(4, 0, 0)`, and
-  pops it before returning. So at `TAIL` we are back in GUI-scaled screen coordinates, the same space as
-  the `mouseX`/`mouseY` arguments. A local coordinate `L` reached the screen at `(L + 4) * s` on x.
-- **The drag is polled, not event-driven.** `ChatScreen` does not override `mouseReleased`, and
-  synthesising an override through a mixin is fragile across versions, so the render pass simply reads
-  `mouseHandler.isLeftPressed()` each frame and stops when the button is released.
+- **坐标系**：`render` 先 `scale(s,s,1)` 再 `translate(4,0,0)`，返回前已 `pop`，所以 `TAIL` 处回到 GUI 缩放坐标，和 `mouseX`/`mouseY` 参数同一空间。局部坐标 `L` 实际落在屏幕 `(L+4)*s`。
+- **拖拽是轮询的**：`ChatScreen` 没重写 `mouseReleased`，用 mixin 合成 override 跨版本易碎，所以渲染时每帧读 `mouseHandler.isLeftPressed()`，松开即停。
 
-`ChatScreenScrollMixin` intercepts `mouseClicked` at `HEAD` to start a drag and consume the event, and
-optionally `mouseScrolled` to apply the configured step size.
+`ChatScreenScrollMixin` 在 `mouseClicked` 的 `HEAD` 起拖并吃掉事件，可选地接管 `mouseScrolled` 改步长。
 
-The constructor's `new ArrayListDeque(100)` is deliberately *not* patched: `ArrayListDeque.grow()` doubles
-the backing array on demand, so it is an initial capacity, not a cap.
+构造函数里的 `new ArrayListDeque(100)` **故意没改**：`ArrayListDeque.grow()` 会按需翻倍，那是初始容量不是上限。
 
-## Building
+## 构建
 
-Requires JDK 21.
+需要 JDK 21。
 
 ```
 ./gradlew build
 ```
 
-The jar lands in `build/libs/`. To try it without installing:
+产物在 `build/libs/`。想直接试跑：
 
 ```
 ./gradlew runClient
 ```
 
-## Status
+## 状态
 
-Working, but young. The cap mixin and both scroll mixins load and inject cleanly on NeoForge 21.1.268.
-The scrollbar geometry is derived from decompiled 1.21.1 bytecode; if you see it offset by a few pixels on
-an unusual `chatWidth` or a non-integer GUI scale, that is where to look.
+可用，但年轻。上限 mixin 和两个滚动 mixin 在 NeoForge 21.1.268 上加载注入均正常。滚动条几何是从 1.21.1 反编译字节码推的，如果你在特殊 `chatWidth` 或非整数 GUI 缩放下看到几像素偏移，那就是要看的地方。
 
-## Licence
+## 许可
 
-MIT.
+MIT。
