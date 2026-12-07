@@ -1,0 +1,8 @@
+# Keep shell scripts LF so they stay executable on Unix.
+*.sh        text eol=lf
+gradlew     text eol=lf
+
+*.bat       text eol=crlf
+
+*.jar       binary
+*.png       binary

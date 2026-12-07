@@ -1,0 +1,28 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+
+license="MIT"
+
+[[mods]]
+modId="chathistoryplus"
+version="0.2.0"
+displayName="Chat History Plus"
+authors="Tamamo"
+description='''Raises the vanilla chat history caps so older messages stay scrollable.'''
+
+[[mixins]]
+config="chathistoryplus.mixins.json"
+
+[[dependencies.chathistoryplus]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.0,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.chathistoryplus]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1,1.21.2)"
+ordering="NONE"
+side="BOTH"
